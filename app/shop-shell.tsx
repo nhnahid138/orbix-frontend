@@ -15,7 +15,7 @@ export function ShopHeader() {
   const params = useSearchParams();
   const categoryId = usePathname() === "/products" ? params.get("categoryId") : null;
   return <div className={searchStyles.masthead}><div className="shop-announce">Smartphones, tech & everyday gadgets <span>Delivery across Bangladesh</span></div><header className={`shop-header ${searchStyles.header}`}><Link href="/" className="shop-logo"><BrandSign /></Link>
-        <ProductSearch key={categoryId} categoryId={categoryId} /><CategoryNav /><div className="shop-head-actions"><Link href="/cart" className="header-cart">Cart</Link>{user ? <><Link href={user.role === "admin" ? "/admin" : "/account"}>{user.role === "admin" ? "Studio" : "Account"}</Link><button className="header-logout" onClick={async () => { await logout().catch(() => {}); router.push("/"); }}>Sign out</button></> : <Link href="/login">Sign in</Link>}</div></header></div>;
+        <ProductSearch key={categoryId} categoryId={categoryId} /><CategoryNav /><div className="shop-head-actions"><Link href="/blog">Blog</Link><Link href="/cart" className="header-cart">Cart</Link>{user ? <><Link href={user.role === "admin" ? "/admin" : "/account"}>{user.role === "admin" ? "Studio" : "Account"}</Link><button className="header-logout" onClick={async () => { await logout().catch(() => {}); router.push("/"); }}>Sign out</button></> : <Link href="/login">Sign in</Link>}</div></header></div>;
 }
 
 export function ShopShell({ children }: { children: React.ReactNode }) {
