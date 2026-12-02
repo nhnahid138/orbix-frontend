@@ -1,7 +1,5 @@
 import type { MetadataRoute } from "next";
 
-export const revalidate = 3600;
-
 const SITE_URL = "https://www.orbixbd.tech";
 
 type ApiProduct = {
