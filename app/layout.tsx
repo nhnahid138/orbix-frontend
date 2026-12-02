@@ -13,6 +13,9 @@ export const metadata: Metadata = {
   title: "Orbix — Gadgets for what’s next",
   description:
     "Shop smartphones, laptops, audio, wearables and everyday gadgets at Orbix.",
+  verification: {
+    google: "xEvYUQHK72hlY_e9u08Gg4fPhs2V1N8U7s2zKae_Gyo",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
