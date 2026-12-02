@@ -20,8 +20,13 @@ export function pageview() {
   window.fbq("track", "PageView");
 }
 
-/** Fire a standard (or custom) pixel event, e.g. event("AddToCart", {...}). */
-export function event(name: string, params: FbqParams = {}) {
+/**
+ * Fire a standard (or custom) pixel event, e.g. event("AddToCart", {...}).
+ * Pass an eventID to deduplicate against a future server-side (CAPI) copy
+ * of the same event.
+ */
+export function event(name: string, params: FbqParams = {}, eventID?: string) {
   if (typeof window === "undefined" || typeof window.fbq !== "function") return;
-  window.fbq("track", name, params);
+  if (eventID) window.fbq("track", name, params, { eventID });
+  else window.fbq("track", name, params);
 }
