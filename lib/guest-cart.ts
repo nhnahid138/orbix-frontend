@@ -1,4 +1,5 @@
 import { productImageUrl } from "./product-image";
+import { event as pixelEvent } from "./fpixel";
 export type GuestCartLine = { variantId: number; productId: number; name: string; slug: string; image: string; sku?: string; priceMinor: number; quantity: number; attributes?: Record<string,string> };
 const KEY = "orbix_cart_v1";
 export function readGuestCart(): GuestCartLine[] {
@@ -14,5 +15,15 @@ export function addGuestLine(line: GuestCartLine) {
   const found = lines.find((item) => item.variantId === line.variantId);
   if (found) found.quantity = Math.min(found.quantity + line.quantity, 99); else lines.push(line);
   writeGuestCart(lines);
+  // Meta Pixel: every add-to-cart path (product page, catalog, homepage)
+  // funnels through this helper, so AddToCart is fired here once per add.
+  pixelEvent("AddToCart", {
+    content_ids: [line.productId],
+    content_name: line.name,
+    content_type: "product",
+    contents: [{ id: line.productId, quantity: line.quantity }],
+    value: (line.priceMinor / 100) * line.quantity,
+    currency: "BDT",
+  });
 }
 export function clearGuestCart() { writeGuestCart([]); }
