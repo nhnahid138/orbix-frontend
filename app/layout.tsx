@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Script from "next/script";
 import { Suspense } from "react";
 import "./globals.css";
 import "./gadget-home.css";
@@ -19,10 +18,16 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className="h-full antialiased">
-      <body className="min-h-full flex flex-col">
-        {/* Meta Pixel Code */}
-        <Script id="facebook-pixel" strategy="afterInteractive">
-          {`
+      <head>
+        {/* Meta Pixel Code — plain inline <script> in <head>, exactly as
+            Meta's manual install instructs, so fbq is defined and PageView
+            fires at HTML parse time. (The previous next/script
+            afterInteractive version was only injected after hydration and
+            in practice never executed on this site, so Meta received no
+            events.) */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
             !function(f,b,e,v,n,t,s)
             {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
             n.callMethod.apply(n,arguments):n.queue.push(arguments)};
@@ -33,8 +38,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             'https://connect.facebook.net/en_US/fbevents.js');
             fbq('init', '${FB_PIXEL_ID}');
             fbq('track', 'PageView');
-          `}
-        </Script>
+          `,
+          }}
+        />
+        {/* End Meta Pixel Code */}
+      </head>
+      <body className="min-h-full flex flex-col">
         <noscript>
           <img
             height="1"
