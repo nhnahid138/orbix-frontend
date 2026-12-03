@@ -126,3 +126,10 @@
   text-transform: uppercase;
   vertical-align: middle;
 }
+
+.admin-guest-contact {
+  display: block;
+  margin-top: 2px;
+  color: #6b6f5e;
+  font-size: 10px;
+}
