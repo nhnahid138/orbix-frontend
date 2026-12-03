@@ -47,6 +47,50 @@ function clearCheckoutIdempotencyKey() {
   }
 }
 
+const EPS_PENDING_STORAGE_KEY = "orbix-guest-eps-pending";
+
+type PendingEpsPayment = {
+  orderNumber: string;
+  paymentId: number;
+};
+
+// Written once a guest EPS order exists but before its payment session is
+// created. While this record is present, submitting the form retries the
+// payment on that order instead of placing a second one. The guest token
+// itself stays in localStorage (lib/guest-orders) and is read back from
+// there when the payment is retried.
+function readPendingEpsPayment(): PendingEpsPayment | null {
+  try {
+    const raw = sessionStorage.getItem(EPS_PENDING_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingEpsPayment>;
+    if (
+      typeof parsed.orderNumber !== "string" ||
+      typeof parsed.paymentId !== "number"
+    )
+      return null;
+    return { orderNumber: parsed.orderNumber, paymentId: parsed.paymentId };
+  } catch {
+    return null;
+  }
+}
+
+function savePendingEpsPayment(pending: PendingEpsPayment) {
+  try {
+    sessionStorage.setItem(EPS_PENDING_STORAGE_KEY, JSON.stringify(pending));
+  } catch {
+    /* ignore */
+  }
+}
+
+function clearPendingEpsPayment() {
+  try {
+    sessionStorage.removeItem(EPS_PENDING_STORAGE_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
 export default function GuestCheckout() {
   const [lines, setLines] = useState<GuestCartLine[]>([]);
   const [customerName, setCustomerName] = useState("");
@@ -67,7 +111,13 @@ export default function GuestCheckout() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [placedOrder, setPlacedOrder] = useState("");
+  const [pendingEpsOrder, setPendingEpsOrder] = useState("");
   const checkoutTracked = useRef(false);
+
+  useEffect(() => {
+    const pending = readPendingEpsPayment();
+    if (pending) setPendingEpsOrder(pending.orderNumber);
+  }, []);
 
   useEffect(() => {
     const refresh = () => setLines(readGuestCart());
@@ -130,8 +180,61 @@ export default function GuestCheckout() {
     setError("");
   }
 
+  // Creates the EPS payment session for an order that already exists and
+  // sends the browser to the gateway. The idempotency key and the pending
+  // record are cleared only once the redirect is on its way, so a failed
+  // attempt leaves both in place and the next submit retries this payment.
+  async function initializeEpsPayment(pending: PendingEpsPayment) {
+    const guestToken = findGuestOrder(pending.orderNumber)?.guestToken;
+    const result = await api<{
+      paymentId: number;
+      orderNumber: string;
+      redirectUrl?: string;
+      message?: string;
+    }>(
+      `/payments/guest/${pending.paymentId}/initialize`,
+      {
+        method: "POST",
+        headers: guestToken ? { "X-Guest-Token": guestToken } : {},
+      },
+      false,
+    );
+    if (!result.redirectUrl) {
+      // The server answered without a gateway redirect (e.g. the order is
+      // already paid or its payment window has closed): there is nothing
+      // left to retry, so drop the pending record and show what it said.
+      clearPendingEpsPayment();
+      clearCheckoutIdempotencyKey();
+      setPendingEpsOrder("");
+      setError(
+        result.message ??
+          "Online payment is no longer available for this order.",
+      );
+      setBusy(false);
+      return;
+    }
+    clearCheckoutIdempotencyKey();
+    clearPendingEpsPayment();
+    clearGuestCart();
+    window.location.assign(result.redirectUrl);
+  }
+
   async function placeGuestOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    // An EPS order from an earlier attempt is still waiting on its payment:
+    // retry the payment on that order rather than placing a duplicate.
+    const pending = readPendingEpsPayment();
+    if (pending) {
+      setBusy(true);
+      setError("");
+      try {
+        await initializeEpsPayment(pending);
+      } catch (reason) {
+        setError(errorMessage(reason));
+        setBusy(false);
+      }
+      return;
+    }
     if (!lines.length) {
       setError("Your bag is empty.");
       return;
@@ -178,29 +281,23 @@ export default function GuestCheckout() {
           phone: phone.trim(),
         });
       }
-      const guestToken =
-        order.guestToken ?? findGuestOrder(order.orderNumber)?.guestToken;
-      clearCheckoutIdempotencyKey();
       if (payment === "eps") {
         const epsPayment =
           order.payments.find((entry) => entry.provider === "eps") ??
           order.payments[0];
-        const result = await api<{
-          paymentId: number;
-          orderNumber: string;
-          redirectUrl: string;
-        }>(
-          `/payments/guest/${epsPayment.id}/initialize`,
-          {
-            method: "POST",
-            headers: guestToken ? { "X-Guest-Token": guestToken } : {},
-          },
-          false,
-        );
-        clearGuestCart();
-        window.location.assign(result.redirectUrl);
+        // Record the pending payment BEFORE initializing: if the gateway
+        // call fails, the next submit retries this payment instead of
+        // creating a second order.
+        const pendingPayment: PendingEpsPayment = {
+          orderNumber: order.orderNumber,
+          paymentId: epsPayment.id,
+        };
+        savePendingEpsPayment(pendingPayment);
+        setPendingEpsOrder(order.orderNumber);
+        await initializeEpsPayment(pendingPayment);
         return;
       }
+      clearCheckoutIdempotencyKey();
       pixelEvent(
         "Purchase",
         {
@@ -270,6 +367,13 @@ export default function GuestCheckout() {
       </p>
       {error && <div className="inline-error">{error}</div>}
       {success && <div className="inline-success">{success}</div>}
+      {pendingEpsOrder && (
+        <div className="inline-error">
+          Payment not completed for order {pendingEpsOrder} — submit the form
+          again to retry the payment on the same order. No new order will be
+          created.
+        </div>
+      )}
       <form onSubmit={placeGuestOrder}>
         <div className="checkout-layout">
           <div className="checkout-main">
@@ -286,7 +390,7 @@ export default function GuestCheckout() {
                   <input
                     name="customerName"
                     required
-                    minLength={2}
+                    minLength={3}
                     autoComplete="name"
                     value={customerName}
                     onChange={(event) => setCustomerName(event.target.value)}
@@ -464,7 +568,11 @@ export default function GuestCheckout() {
               type="submit"
               disabled={busy || !lines.length}
             >
-              {busy ? "Placing your order…" : "Place order"}
+              {busy
+                ? "Placing your order…"
+                : pendingEpsOrder
+                  ? "Retry payment"
+                  : "Place order"}
               <span>→</span>
             </button>
             <small>
