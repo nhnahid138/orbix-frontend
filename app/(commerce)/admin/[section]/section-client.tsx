@@ -26,11 +26,11 @@ function categoryOptions(categories: Row[], excludedId?: number) {
     .map(option => <option key={option.id} value={option.id}>{option.label}</option>);
 }
 
-type VariantRow=VariantPricing & {id:number;sku:string;name?:string|null;stockQuantity:number};
+type VariantRow=VariantPricing & {id:number;sku:string;name?:string|null;stockQuantity:number;isActive?:boolean};
 type OrderUser={name?:string|null;email?:string|null;phoneNumber?:string|null};
 type OrderItemRow={id?:number;productName?:string;sku?:string;unitPriceMinor?:number;quantity?:number;lineTotalMinor?:number};
 type OrderPaymentRow={id?:number;provider?:string;status?:string;amountMinor?:number};
-type Row={ [key:string]:unknown; id?:number; orderNumber?:string; name?:string; status?:string; orderStatus?:string; paymentStatus?:string; createdAt?:string; isActive?:boolean; variants?:VariantRow[]; images?:{url:string;alt?:string|null;sortOrder?:number}[]; parent?: {id:number; name:string} | null; user?:OrderUser|null; guestName?:string|null; guestPhone?:string|null; shippingAddress?:Record<string,unknown>|null; items?:OrderItemRow[]; payments?:OrderPaymentRow[]; subtotalMinor?:number; discountMinor?:number; shippingMinor?:number; totalMinor?:number; currency?:string; };
+type Row={ [key:string]:unknown; id?:number; orderNumber?:string; name?:string; slug?:string; description?:string; isFeatured?:boolean; seoTitle?:string; seoDescription?:string; category?:{id:number;name:string}|null; status?:string; orderStatus?:string; paymentStatus?:string; createdAt?:string; isActive?:boolean; variants?:VariantRow[]; images?:{url:string;alt?:string|null;sortOrder?:number}[]; parent?: {id:number; name:string} | null; user?:OrderUser|null; guestName?:string|null; guestPhone?:string|null; shippingAddress?:Record<string,unknown>|null; items?:OrderItemRow[]; payments?:OrderPaymentRow[]; subtotalMinor?:number; discountMinor?:number; shippingMinor?:number; totalMinor?:number; currency?:string; };
 function CreateProductPhotoFields({ busy }: { busy: boolean }) {
   const [fields, setFields] = useState([0]);
   const nextField = useRef(1);
@@ -131,9 +131,79 @@ function OrderDetails({row}:{row:Row}){
     </section>
   </div>;
 }
+type EditVariant={sku:string;name:string;regular:string;offer:string;cost:string;stockQuantity:number;isActive:boolean};
+type EditImage={url:string;alt:string};
+function ProductEditForm({product,categories,busy,onSave,onCancel,onError}:{product:Row;categories:Row[];busy:boolean;onSave:(payload:Record<string,unknown>)=>Promise<boolean>;onCancel:()=>void;onError:(message:string)=>void}){
+  const [name,setName]=useState(product.name??"");
+  const [slug,setSlug]=useState(product.slug??"");
+  const [description,setDescription]=useState(product.description??"");
+  const [status,setStatus]=useState(product.status??"active");
+  const [categoryId,setCategoryId]=useState(product.category?.id?String(product.category.id):"");
+  const [isFeatured,setIsFeatured]=useState(Boolean(product.isFeatured));
+  const [seoTitle,setSeoTitle]=useState(product.seoTitle??"");
+  const [seoDescription,setSeoDescription]=useState(product.seoDescription??"");
+  const [variants,setVariants]=useState<EditVariant[]>(()=>(product.variants??[]).map((variant)=>({sku:variant.sku,name:variant.name??"",regular:String((variant.compareAtMinor??variant.priceMinor)/100),offer:variant.compareAtMinor==null?"":String(variant.priceMinor/100),cost:variant.costMinor==null?"":String(variant.costMinor/100),stockQuantity:variant.stockQuantity,isActive:variant.isActive??true})));
+  const [images,setImages]=useState<EditImage[]>(()=>[...(product.images??[])].sort((a,b)=>(a.sortOrder??0)-(b.sortOrder??0)).map((image)=>({url:image.url,alt:image.alt??""})));
+  const [newImageUrl,setNewImageUrl]=useState("");
+  function updateVariant(index:number,patch:Partial<EditVariant>){setVariants((current)=>current.map((variant,i)=>i===index?{...variant,...patch}:variant))}
+  function minor(value:string){return value.trim()===""?null:Math.round(Number(value)*100)}
+  async function submit(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    try{
+      const trimmedName=name.trim();
+      if(!trimmedName) throw new Error("Product name is required.");
+      const uploaded=await uploadProductImages(new FormData(event.currentTarget),trimmedName);
+      const allImages=[...images,...uploaded.map((photo)=>({url:photo.url,alt:photo.alt}))];
+      if(newImageUrl.trim()) allImages.push({url:newImageUrl.trim(),alt:trimmedName});
+      const variantPayload=variants.map((variant)=>{
+        const regular=minor(variant.regular);
+        const offer=minor(variant.offer);
+        if(regular===null) throw new Error(`Regular price is required for ${variant.sku}.`);
+        if(offer!==null&&offer>=regular) throw new Error("Offer price must be lower than the regular price.");
+        return {sku:variant.sku,name:variant.name.trim()||undefined,priceMinor:offer??regular,compareAtMinor:offer===null?null:regular,costMinor:minor(variant.cost),stockQuantity:variant.stockQuantity,isActive:variant.isActive};
+      });
+      await onSave({name:trimmedName,slug:slug.trim()||undefined,description,status,isFeatured,seoTitle,seoDescription,categoryId:categoryId?Number(categoryId):undefined,variants:variantPayload,images:allImages.map((image,sortOrder)=>({url:image.url,alt:image.alt||trimmedName,sortOrder}))});
+    }catch(reason){onError(errorMessage(reason))}
+  }
+  const amount={type:"number",min:0,max:20000000,step:"0.01"} as const;
+  return <form className="admin-create-form" onSubmit={submit}>
+    <h2 className="span-two">Edit product · {product.name}</h2>
+    <label>Product name<input value={name} onChange={(e)=>setName(e.target.value)} required minLength={1} maxLength={180}/></label>
+    <label>URL slug<input value={slug} onChange={(e)=>setSlug(e.target.value)} maxLength={200}/></label>
+    <label>Status<select value={status} onChange={(e)=>setStatus(e.target.value)}><option value="draft">Draft</option><option value="active">Active</option><option value="archived">Archived</option></select></label>
+    <label>Category / subcategory<select value={categoryId} onChange={(e)=>setCategoryId(e.target.value)}><option value="">Uncategorized</option>{categoryOptions(categories)}</select></label>
+    <label>Feature on homepage<input type="checkbox" checked={isFeatured} onChange={(e)=>setIsFeatured(e.target.checked)}/></label>
+    <label className="span-two">Description<textarea value={description} onChange={(e)=>setDescription(e.target.value)} rows={4}/></label>
+    {variants.map((variant,index)=><fieldset key={variant.sku} className="span-two" style={{display:"grid",gap:10,border:"1px solid rgba(127,127,127,.35)",borderRadius:12,padding:12}}>
+      <legend>Variant · {variant.sku}</legend>
+      <label>Variant name<input value={variant.name} onChange={(e)=>updateVariant(index,{name:e.target.value})} maxLength={140}/></label>
+      <label>Regular price (BDT)<input {...amount} required value={variant.regular} onChange={(e)=>updateVariant(index,{regular:e.target.value})}/></label>
+      <label>Offer price (optional)<input {...amount} value={variant.offer} onChange={(e)=>updateVariant(index,{offer:e.target.value})}/></label>
+      <label>Purchase cost per unit (BDT)<input {...amount} value={variant.cost} onChange={(e)=>updateVariant(index,{cost:e.target.value})}/></label>
+      <p style={{margin:0}}>In stock: {variant.stockQuantity} — stock changes go through “Adjust stock” so they are recorded in the inventory ledger.</p>
+      <label>Variant active<input type="checkbox" checked={variant.isActive} onChange={(e)=>updateVariant(index,{isActive:e.target.checked})}/></label>
+    </fieldset>)}
+    <fieldset className="admin-create-photos span-two" disabled={busy}>
+      <legend>Product photos</legend>
+      {images.map((image,index)=><div key={index} style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",marginBottom:8}}>
+        <img src={productImageUrl(image.url)} alt={image.alt||`Photo ${index+1}`} style={{width:56,height:56,objectFit:"cover",borderRadius:8}}/>
+        <label style={{flex:"1 1 260px"}}>Image URL<input type="url" value={image.url} onChange={(e)=>setImages((current)=>current.map((item,i)=>i===index?{...item,url:e.target.value}:item))}/></label>
+        <label style={{flex:"1 1 160px"}}>Alt text<input value={image.alt} onChange={(e)=>setImages((current)=>current.map((item,i)=>i===index?{...item,alt:e.target.value}:item))} maxLength={180}/></label>
+        <button type="button" className="text-button" onClick={()=>setImages((current)=>current.filter((_,i)=>i!==index))}>Remove</button>
+      </div>)}
+      <label>Upload new photos<input name="imageFile" type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif"/></label>
+      <label>Add an image URL<input type="url" value={newImageUrl} onChange={(e)=>setNewImageUrl(e.target.value)} placeholder="https://…"/></label>
+    </fieldset>
+    <label>SEO title<input value={seoTitle} onChange={(e)=>setSeoTitle(e.target.value)} maxLength={180}/></label>
+    <label>SEO description<input value={seoDescription} onChange={(e)=>setSeoDescription(e.target.value)} maxLength={320}/></label>
+    <div className="span-two" style={{display:"flex",gap:10}}>
+      <button disabled={busy} className="admin-primary">{busy?"Saving…":"Save changes"}</button>
+      <button type="button" disabled={busy} onClick={onCancel}>Cancel</button>
+    </div>
+  </form>;
+}
 export default function AdminSectionPage(){const{section}=useParams<{section:string}>();const details=config[section];const[rows,setRows]=useState<Row[]>([]);const[categories,setCategories]=useState<Row[]>([]);const[loading,setLoading]=useState(true);const[error,setError]=useState("");const[notice,setNotice]=useState("");const[search,setSearch]=useState("");const[showForm,setShowForm]=useState(false);const[busy,setBusy]=useState(false);const[stockTarget,setStockTarget]=useState<Row|null>(null);
-const [editingPrice, setEditingPrice] = useState<{ product: Row; variant: VariantRow } | null>(null);
-const [editingProductImage, setEditingProductImage] = useState<Row | null>(null);
+const [editingProduct, setEditingProduct] = useState<Row | null>(null);
 const [editingCategory, setEditingCategory] = useState<Row | null>(null);
 const [expandedOrder, setExpandedOrder] = useState<string | null>(null);
 const orderKey = (row: Row) => String(row.id ?? row.orderNumber ?? "");
@@ -168,34 +238,7 @@ async function deleteCategory(row: Row) {
 
 const load=useCallback(()=>{if(!details)return;return api<Row[]|{items:Row[]}>(details.endpoint).then((data)=>setRows(Array.isArray(data)?data:(data as {items:Row[]}).items??[])).catch((e)=>setError(errorMessage(e))).finally(()=>setLoading(false))},[details]);useEffect(()=>{load();if(section==="products")api<Row[]>("/admin/categories").then(setCategories).catch(()=>{})},[load,section]);
 async function action(row:Row,actionName:string,value?:string){setBusy(true);setError("");setNotice("");try{if(section==="orders")await api(`/admin/orders/${row.id}/status`,{method:"PATCH",body:JSON.stringify({status:value})});else if(section==="reviews")await api(`/admin/reviews/${row.id}`,{method:"PATCH",body:JSON.stringify({status:value})});else if(section==="users")await api(`/admin/users/${row.id}/status`,{method:"PATCH",body:JSON.stringify({status:value})});else if(section==="categories"&&actionName==="archive")await api(`/admin/categories/${row.id}`,{method:"DELETE"});else if(section==="coupons"&&actionName==="archive")await api(`/admin/coupons/${row.id}/archive`,{method:"POST"});else if(section==="products"&&actionName==="feature")await api(`/admin/products/${row.id}`,{method:"PATCH",body:JSON.stringify({isFeatured:!row.isFeatured})});else if(section==="products"&&actionName==="archive")await api(`/admin/products/${row.id}`,{method:"PATCH",body:JSON.stringify({status:"archived"})});setNotice("Changes saved and recorded.");await load()}catch(e){setError(errorMessage(e))}finally{setBusy(false)}}
-async function saveProductPhotos(event: FormEvent<HTMLFormElement>) {
-  event.preventDefault();
-  if (!editingProductImage) return;
-  const form = new FormData(event.currentTarget);
-  setBusy(true);
-  setError("");
-  try {
-    const added = await uploadProductImages(form, editingProductImage.name ?? "");
-    if (!added.length) throw new Error("Choose photos or enter an image URL.");
-    const existing = [...(editingProductImage.images ?? [])]
-      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-    const photos = form.has("replacePhotos") ? added : [...existing, ...added];
-    await api(`/admin/products/${editingProductImage.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({
-        images: photos.map(({ url, alt }, sortOrder) => ({ url, alt, sortOrder })),
-      }),
-    });
-    setEditingProductImage(null);
-    await load();
-    setNotice("Product photos saved.");
-  } catch (reason) {
-    setError(errorMessage(reason));
-  } finally {
-    setBusy(false);
-  }
-}
-
+async function saveProductEdit(payload:Record<string,unknown>):Promise<boolean>{if(!editingProduct)return false;setBusy(true);setError("");try{await api(`/admin/products/${editingProduct.id}`,{method:"PATCH",body:JSON.stringify(payload)});setEditingProduct(null);setNotice("Product updated.");await load();return true}catch(e){setError(errorMessage(e));return false}finally{setBusy(false)}}
 async function submit(event:FormEvent<HTMLFormElement>){event.preventDefault();setBusy(true);setError("");const form=new FormData(event.currentTarget);try{if(section==="products"){const name=String(form.get("name"));const pricing=readPricing(form);const stock=Number(form.get("stock"));const category=Number(form.get("category"));const photos = await uploadProductImages(form, name);await api("/admin/products",{method:"POST",body:JSON.stringify({name,categoryId:category||undefined,status:"active",isFeatured:form.get("featured")==="on",description:form.get("description"),variants:[{sku:String(form.get("sku")||`${Date.now()}`),...pricing,stockQuantity:stock}],images:photos.map((photo,sortOrder)=>({...photo,sortOrder}))})});}else if(section==="categories"){
   const id = editingCategory?.id;
   const saved = await api<Row>(id ? `/admin/categories/${id}` : "/admin/categories", {
@@ -238,32 +281,8 @@ return <div className="admin-page"><div className="admin-page-heading"><div><sma
   <label>Sort order<input name="sortOrder" type="number" step="1" defaultValue={Number(editingCategory?.sortOrder ?? 0)}/></label>
   <label className="span-two">Description<textarea name="description" rows={2} maxLength={3000} defaultValue={String(editingCategory?.description ?? "")}/></label>
   <label>Show on storefront<input type="checkbox" name="isActive" defaultChecked={editingCategory?.isActive ?? true}/></label>
-</>:<><label>Coupon code<input name="code" required/></label><label>Discount type<select name="discountType"><option value="fixed">Fixed amount</option><option value="percent">Percent</option></select></label><label>Discount value<input name="discountValue" type="number" min="1" required/></label><label>Minimum subtotal (BDT)<input name="minimumSubtotal" type="number" min="0" defaultValue="0"/></label><label>Usage limit<input name="usageLimit" type="number" min="1"/></label></>}<button disabled={busy} className="admin-primary">{busy?"Saving…":"Save"}</button></form>}{editingProductImage && (
-  <form key={editingProductImage.id} className="admin-create-form" onSubmit={saveProductPhotos}>
-    <h2>Product photos · {editingProductImage.name}</h2>
-    <div className="admin-product-photos span-two">
-      {[...(editingProductImage.images ?? [])]
-        .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
-        .map((photo, index) => (
-          <img key={index} src={productImageUrl(photo.url)} alt={photo.alt || `Photo ${index + 1}`} />
-        ))}
-    </div>
-    <label>Upload photos<input name="imageFile" type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif"/></label>
-    <label>Add an image URL<input name="imageUrl" type="url" placeholder="https://…"/></label>
-    <label className="span-two"><span><input name="replacePhotos" type="checkbox"/> Replace the existing photos</span></label>
-    <button disabled={busy} className="admin-primary">{busy ? "Saving…" : "Save photos"}</button>
-    <button type="button" disabled={busy} onClick={() => setEditingProductImage(null)}>Cancel</button>
-  </form>
-)}{editingPrice && <form className="admin-create-form" key={editingPrice.variant.id} onSubmit={async event => {
-  event.preventDefault(); setBusy(true); setError("");
-  try {
-    const pricing = readPricing(new FormData(event.currentTarget));
-    const {sku, stockQuantity} = editingPrice.variant;
-    await api(`/admin/products/${editingPrice.product.id}`, {method:"PATCH",body:JSON.stringify({variants:[{sku, stockQuantity, ...pricing}]})});
-    setEditingPrice(null); await load(); setNotice("Pricing saved.");
-  } catch(reason) { setError(errorMessage(reason)); } finally { setBusy(false); }
-}}><h2>Pricing · {editingPrice.product.name} · {editingPrice.variant.sku}</h2><PricingFields variant={editingPrice.variant}/><button className="admin-primary" disabled={busy}>Save pricing</button><button type="button" onClick={()=>setEditingPrice(null)}>Cancel</button></form>}{stockTarget&&<form className="admin-create-form" onSubmit={submitStock}><h2>Adjust inventory · {String(stockTarget.name??"")}</h2><label>Variant<select name="variantId" required>{(stockTarget.variants??[]).map((variant)=><option key={variant.id} value={variant.id}>{variant.name||variant.sku} · {variant.stockQuantity} in stock</option>)}</select></label><label>Quantity change<input name="quantityDelta" type="number" required/></label><label>Reason<input name="reason" minLength={3} maxLength={40} required placeholder="restock, damage, correction"/></label><label className="span-two">Note<input name="note" maxLength={240}/></label><button disabled={busy} className="admin-primary">{busy?"Saving…":"Record adjustment"}</button><button type="button" className="text-button" onClick={()=>setStockTarget(null)}>Cancel</button></form>}<div className="admin-table-tools"><label>⌕ <input value={search} onChange={(event)=>setSearch(event.target.value)} placeholder="Search this list"/></label><span>{filtered.length} records</span></div><div className="admin-table-wrap">{loading?<div className="admin-loading">Loading store data…</div>:<table className="admin-table"><thead><tr>{details.columns.map((column)=><th key={column}>{column.replace(/[A-Z]/g,(letter)=>` ${letter}`).toUpperCase()}</th>)}<th>ACTIONS</th></tr></thead><tbody>{filtered.map((row,index)=><Fragment key={row.id??row.orderNumber??index}><tr>{details.columns.map((column)=><td key={column}>{section==="categories"&&(column==="mainImageUrl"||column==="coverImageUrl")?(typeof row[column]==="string"&&row[column]?<img className="admin-list-image" src={String(row[column])} alt={`${row.name} ${column==="mainImageUrl"?"main":"cover"} photo`}/>:"—"):section==="products"&&column==="name"?<span className="admin-product-name">{row.images?.[0]?.url?<img className="admin-list-image" src={productImageUrl(row.images[0].url)} alt={String(row.name??"Product")}/>:<span className="admin-list-image admin-image-empty">No image</span>}{row.name}</span>:column==="orderNumber"?<span><button type="button" className="text-button" aria-expanded={expandedOrder===orderKey(row)} onClick={()=>setExpandedOrder(expandedOrder===orderKey(row)?null:orderKey(row))}>{show(row[column],column)} {expandedOrder===orderKey(row)?"▾":"▸"}</button>{section==="orders"&&isGuestOrder(row)&&<><span className="admin-guest-label">Guest</span>{guestContact(row)&&<small className="admin-guest-contact">{guestContact(row)}</small>}</>}</span>:column==="variants"?row.variants?.map(v=><div key={v.id}>{v.sku} · Gross profit/unit: {v.costMinor == null ? "—" : money(v.priceMinor-v.costMinor)} <button type="button" className="text-button" onClick={()=>{setEditingPrice({product:row,variant:v});window.scrollTo({top:0,behavior:"smooth"});}}>Edit pricing</button></div>):show(row[column],column)}</td>)}<td><div className="row-actions">{section==="orders"&&<><button type="button" onClick={()=>setExpandedOrder(expandedOrder===orderKey(row)?null:orderKey(row))}>{expandedOrder===orderKey(row)?"Hide details":"Details"}</button><select aria-label="Update order status" value={row.orderStatus} onChange={(e)=>action(row,"status",e.target.value)}><option value="confirmed">Confirmed</option><option value="processing">Processing</option><option value="shipped">Shipped</option><option value="delivered">Delivered</option><option value="cancelled">Cancelled</option></select></>}{section==="reviews"&&row.status==="pending"&&<><button onClick={()=>action(row,"status","published")}>Publish</button><button onClick={()=>action(row,"status","rejected")}>Reject</button></>}{section==="users"&&<button onClick={()=>action(row,"status",row.status==="blocked"?"active":"blocked")}>{row.status==="blocked"?"Unblock":"Block"}</button>}{section==="categories"&&<>
+</>:<><label>Coupon code<input name="code" required/></label><label>Discount type<select name="discountType"><option value="fixed">Fixed amount</option><option value="percent">Percent</option></select></label><label>Discount value<input name="discountValue" type="number" min="1" required/></label><label>Minimum subtotal (BDT)<input name="minimumSubtotal" type="number" min="0" defaultValue="0"/></label><label>Usage limit<input name="usageLimit" type="number" min="1"/></label></>}<button disabled={busy} className="admin-primary">{busy?"Saving…":"Save"}</button></form>}{stockTarget&&<form className="admin-create-form" onSubmit={submitStock}><h2>Adjust inventory · {String(stockTarget.name??"")}</h2><label>Variant<select name="variantId" required>{(stockTarget.variants??[]).map((variant)=><option key={variant.id} value={variant.id}>{variant.name||variant.sku} · {variant.stockQuantity} in stock</option>)}</select></label><label>Quantity change<input name="quantityDelta" type="number" required/></label><label>Reason<input name="reason" minLength={3} maxLength={40} required placeholder="restock, damage, correction"/></label><label className="span-two">Note<input name="note" maxLength={240}/></label><button disabled={busy} className="admin-primary">{busy?"Saving…":"Record adjustment"}</button><button type="button" className="text-button" onClick={()=>setStockTarget(null)}>Cancel</button></form>}<div className="admin-table-tools"><label>⌕ <input value={search} onChange={(event)=>setSearch(event.target.value)} placeholder="Search this list"/></label><span>{filtered.length} records</span></div><div className="admin-table-wrap">{loading?<div className="admin-loading">Loading store data…</div>:<table className="admin-table"><thead><tr>{details.columns.map((column)=><th key={column}>{column.replace(/[A-Z]/g,(letter)=>` ${letter}`).toUpperCase()}</th>)}<th>ACTIONS</th></tr></thead><tbody>{filtered.map((row,index)=><Fragment key={row.id??row.orderNumber??index}><tr>{details.columns.map((column)=><td key={column}>{section==="categories"&&(column==="mainImageUrl"||column==="coverImageUrl")?(typeof row[column]==="string"&&row[column]?<img className="admin-list-image" src={String(row[column])} alt={`${row.name} ${column==="mainImageUrl"?"main":"cover"} photo`}/>:"—"):section==="products"&&column==="name"?<span className="admin-product-name">{row.images?.[0]?.url?<img className="admin-list-image" src={productImageUrl(row.images[0].url)} alt={String(row.name??"Product")}/>:<span className="admin-list-image admin-image-empty">No image</span>}{row.name}</span>:column==="orderNumber"?<span><button type="button" className="text-button" aria-expanded={expandedOrder===orderKey(row)} onClick={()=>setExpandedOrder(expandedOrder===orderKey(row)?null:orderKey(row))}>{show(row[column],column)} {expandedOrder===orderKey(row)?"▾":"▸"}</button>{section==="orders"&&isGuestOrder(row)&&<><span className="admin-guest-label">Guest</span>{guestContact(row)&&<small className="admin-guest-contact">{guestContact(row)}</small>}</>}</span>:column==="variants"?row.variants?.map(v=><div key={v.id}>{v.sku} · Gross profit/unit: {v.costMinor == null ? "—" : money(v.priceMinor-v.costMinor)}</div>):show(row[column],column)}</td>)}<td><div className="row-actions">{section==="orders"&&<><button type="button" onClick={()=>setExpandedOrder(expandedOrder===orderKey(row)?null:orderKey(row))}>{expandedOrder===orderKey(row)?"Hide details":"Details"}</button><select aria-label="Update order status" value={row.orderStatus} onChange={(e)=>action(row,"status",e.target.value)}><option value="confirmed">Confirmed</option><option value="processing">Processing</option><option value="shipped">Shipped</option><option value="delivered">Delivered</option><option value="cancelled">Cancelled</option></select></>}{section==="reviews"&&row.status==="pending"&&<><button onClick={()=>action(row,"status","published")}>Publish</button><button onClick={()=>action(row,"status","rejected")}>Reject</button></>}{section==="users"&&<button onClick={()=>action(row,"status",row.status==="blocked"?"active":"blocked")}>{row.status==="blocked"?"Unblock":"Block"}</button>}{section==="categories"&&<>
   <button disabled={busy} onClick={()=>editCategory(row)}>Edit</button>
   {row.isActive && <button disabled={busy} onClick={()=>action(row,"archive")}>Archive</button>}
   <button disabled={busy} className="remove-link" onClick={()=>deleteCategory(row)}>Delete</button>
-</>}{section==="coupons"&&row.isActive&&<button onClick={()=>action(row,"archive")}>Archive</button>}{section==="products"&&<><button disabled={busy} onClick={()=>{setEditingProductImage(row);window.scrollTo({top:0,behavior:"smooth"})}}>Edit image</button><button disabled={busy} aria-pressed={Boolean(row.isFeatured)} onClick={()=>action(row,"feature")}>{row.isFeatured?"Remove from featured":"Feature on homepage"}</button><button onClick={()=>setStockTarget(row)}>Adjust stock</button><button onClick={()=>action(row,"archive")}>Archive</button></>}</div></td></tr>{section==="orders"&&expandedOrder===orderKey(row)&&<tr><td colSpan={details.columns.length+1}><OrderDetails row={row}/></td></tr>}</Fragment>)}</tbody></table>}{!loading&&!filtered.length&&<div className="admin-empty">Nothing here yet.</div>}</div>{section==="products"&&<div className="admin-note">Every inventory change is sent to the backend stock ledger with an operator supplied reason.</div>}</div>}
+</>}{section==="coupons"&&row.isActive&&<button onClick={()=>action(row,"archive")}>Archive</button>}{section==="products"&&<><button disabled={busy} aria-expanded={editingProduct?.id===row.id} onClick={()=>{setEditingProduct(editingProduct?.id===row.id?null:row);setError("");setNotice("")}}>{editingProduct?.id===row.id?"Close edit":"Edit"}</button><button disabled={busy} aria-pressed={Boolean(row.isFeatured)} onClick={()=>action(row,"feature")}>{row.isFeatured?"Remove from featured":"Feature on homepage"}</button><button onClick={()=>setStockTarget(row)}>Adjust stock</button><button onClick={()=>action(row,"archive")}>Archive</button></>}</div></td></tr>{section==="orders"&&expandedOrder===orderKey(row)&&<tr><td colSpan={details.columns.length+1}><OrderDetails row={row}/></td></tr>}{section==="products"&&editingProduct?.id===row.id&&<tr><td colSpan={details.columns.length+1}><ProductEditForm key={row.id} product={row} categories={categories} busy={busy} onSave={saveProductEdit} onCancel={()=>setEditingProduct(null)} onError={setError}/></td></tr>}</Fragment>)}</tbody></table>}{!loading&&!filtered.length&&<div className="admin-empty">Nothing here yet.</div>}</div>{section==="products"&&<div className="admin-note">Every inventory change is sent to the backend stock ledger with an operator supplied reason.</div>}</div>}
