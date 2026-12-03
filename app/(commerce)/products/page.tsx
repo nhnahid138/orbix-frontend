@@ -132,7 +132,7 @@ export default function ProductsPage() {
                 </Link>
                 <div className={styles.cardBody}>
                   {product.category && <span className={styles.category}>{product.category.name}</span>}
-                  <h2><Link href={href}>{product.name}</Link></h2>
+                  <h2><Link href={href} title={product.name}>{product.name}</Link></h2>
                   <div className={styles.price}>
                     <strong>{variant ? formatMoney(variant.priceMinor) : "Price on request"}</strong>
                     {savings > 0 && variant?.compareAtMinor != null && <del>{formatMoney(variant.compareAtMinor)}</del>}
