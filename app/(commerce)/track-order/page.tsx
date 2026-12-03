@@ -34,9 +34,35 @@ export default function TrackOrderPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<SavedGuestOrder[]>([]);
+  const [summaries, setSummaries] = useState<Record<string, TrackedOrder>>({});
 
   useEffect(() => {
-    setSaved(readGuestOrders());
+    const entries = readGuestOrders();
+    setSaved(entries);
+    let cancelled = false;
+    // Enrich each remembered order with its live details (placed date,
+    // status, total, products) using the one-time guest token saved at
+    // checkout — the same fetch the payment return page uses. Failures are
+    // silent: the card simply falls back to the order number.
+    entries.forEach((entry) => {
+      api<TrackedOrder>(
+        `/orders/guest/${encodeURIComponent(entry.orderNumber)}`,
+        { headers: { "X-Guest-Token": entry.guestToken } },
+        false,
+      )
+        .then((result) => {
+          if (!cancelled) {
+            setSummaries((current) => ({
+              ...current,
+              [entry.orderNumber]: result,
+            }));
+          }
+        })
+        .catch(() => {});
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   async function track(event: FormEvent<HTMLFormElement>) {
@@ -84,23 +110,91 @@ export default function TrackOrderPage() {
         title="Where is my order?"
         text="Enter the order reference from your confirmation together with the phone number you ordered with — no account needed."
       />
-      {saved.length > 0 && (
-        <div className="track-saved">
-          <p className="muted">Guest orders placed on this device:</p>
-          <div className="return-actions">
-            {saved.map((entry) => (
-              <button
-                key={entry.orderNumber}
-                type="button"
-                className="under-link"
-                onClick={() => useSaved(entry)}
-              >
-                {entry.orderNumber}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      <div className="track-saved" style={{ marginBottom: 28 }}>
+        <h2 style={{ font: "22px var(--serif)", margin: "0 0 6px" }}>
+          Guest orders placed on this device
+        </h2>
+        {saved.length > 0 ? (
+          <>
+            <p className="muted" style={{ marginTop: 0 }}>
+              Tap an order to track it below.
+            </p>
+            <div className="orders-list">
+              {saved.map((entry) => {
+                const summary = summaries[entry.orderNumber];
+                return (
+                  <button
+                    key={entry.orderNumber}
+                    type="button"
+                    className="order-card"
+                    style={{
+                      width: "100%",
+                      border: 0,
+                      color: "inherit",
+                      fontFamily: "inherit",
+                      textAlign: "left",
+                      cursor: "pointer",
+                    }}
+                    onClick={() => useSaved(entry)}
+                  >
+                    <div className="order-card-head">
+                      <span>
+                        <small>ORDER</small>
+                        <b>{entry.orderNumber}</b>
+                      </span>
+                      <span>
+                        <small>PLACED</small>
+                        <b>
+                          {summary
+                            ? new Date(summary.createdAt).toLocaleString(
+                                "en-BD",
+                                {
+                                  dateStyle: "medium",
+                                  timeStyle: "short",
+                                  timeZone: "Asia/Dhaka",
+                                },
+                              )
+                            : "…"}
+                        </b>
+                      </span>
+                      <span>
+                        <small>STATUS</small>
+                        {summary ? (
+                          <b
+                            className={`status-pill status-${summary.orderStatus}`}
+                          >
+                            {summary.orderStatus.replaceAll("_", " ")}
+                          </b>
+                        ) : (
+                          <b>Checking…</b>
+                        )}
+                      </span>
+                      <strong>
+                        {summary ? formatMoney(summary.totalMinor) : ""}
+                      </strong>
+                      <span aria-hidden="true">Track →</span>
+                    </div>
+                    {summary && summary.items.length > 0 && (
+                      <div className="order-item-preview">
+                        {summary.items.map((item) => (
+                          <span key={item.id}>
+                            {item.productName} <small>× {item.quantity}</small>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        ) : (
+          <p className="muted" style={{ marginTop: 0 }}>
+            No guest orders on this device yet. When you check out as a guest,
+            your orders will appear here so you can track them in one tap.
+          </p>
+        )}
+      </div>
       <form className="address-form track-form" onSubmit={track}>
         <label>
           Order number
