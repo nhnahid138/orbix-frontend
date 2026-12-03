@@ -124,6 +124,7 @@ export function StoreFooter({ preview }: { preview?: Branding }) {
             <li><Link href="/contact">Contact us</Link></li>
             <li><Link href="/shipping">Delivery information</Link></li>
             <li><Link href="/faq">Frequently asked questions</Link></li>
+            <li><Link href="/track-order">Track order</Link></li>
           </ul>
         </nav>
         <nav className="store-footer-support store-footer-account" aria-label="My account">

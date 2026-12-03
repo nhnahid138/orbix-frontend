@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 import { PageTitle } from "../../../shop-shell";
 import { api } from "../../../../lib/api";
 import { event as pixelEvent } from "../../../../lib/fpixel";
+import { findGuestOrder } from "../../../../lib/guest-orders";
 
 type OrderSummary = {
   totalMinor: number;
@@ -28,12 +29,28 @@ function EpsPurchaseTracker({ order, status }: { order: string | null; status: s
       if (sessionStorage.getItem(storageKey)) { firedRef.current = true; return; }
     } catch { /* storage unavailable — the ref guard still applies */ }
     let cancelled = false;
+    // Logged-in visitors fetch the order with their session. Guests have no
+    // session, so when that fails we fall back to the guest order saved at
+    // checkout and fetch it with its one-time guest token instead.
+    const fetchOrder = async (): Promise<OrderSummary> => {
+      try {
+        return await api<OrderSummary>(`/orders/${encodeURIComponent(order)}`);
+      } catch {
+        const saved = findGuestOrder(order);
+        if (!saved) throw new Error("Order is not available on this device");
+        return api<OrderSummary>(
+          `/orders/guest/${encodeURIComponent(order)}`,
+          { headers: { "X-Guest-Token": saved.guestToken } },
+          false,
+        );
+      }
+    };
     (async () => {
       // The EPS IPN can land a few seconds after the gateway redirect, so
       // retry a few times before giving up.
       for (let attempt = 0; attempt < 4 && !cancelled && !firedRef.current; attempt++) {
         try {
-          const fetched = await api<OrderSummary>(`/orders/${encodeURIComponent(order)}`);
+          const fetched = await fetchOrder();
           if (fetched.paymentStatus === "paid" && fetched.payments?.some((payment) => payment.provider === "eps")) {
             firedRef.current = true;
             try { sessionStorage.setItem(storageKey, "1"); } catch { /* ignore */ }
@@ -54,4 +71,4 @@ function EpsPurchaseTracker({ order, status }: { order: string | null; status: s
   return null;
 }
 
-export default function CheckoutReturnPage(){const params=useSearchParams();const order=params.get("order");const status=params.get("status")??"verification_pending";const paid=status==="paid"||status==="success";const confirmed=status==="confirmed";return <div className="store-page return-page"><EpsPurchaseTracker order={order} status={status}/><div className={paid||confirmed?"return-icon success":"return-icon pending"}>{paid||confirmed?"✓":"…"}</div><PageTitle eyebrow={paid?"PAYMENT CONFIRMED":confirmed?"ORDER RECEIVED":"PAYMENT STATUS"} title={paid?"It's on its way to you.":confirmed?"Your order is in good hands.":"We're checking your payment."} text={paid?"Your payment was verified. Thank you for choosing Orbix.":confirmed?"We've received your cash-on-delivery order and reserved your pieces.":"The payment gateway has returned you to Orbix. Our server is confirming the transaction."}/>{order&&<div className="order-reference"><small>ORDER REFERENCE</small><b>{order}</b></div>}<div className="return-actions"><Link className="primary-button" href={order?`/account/orders/${encodeURIComponent(order)}`:"/account/orders"}>View your order <span>→</span></Link><Link className="under-link" href="/products">Continue exploring</Link></div></div>}
+export default function CheckoutReturnPage(){const params=useSearchParams();const order=params.get("order");const status=params.get("status")??"verification_pending";const paid=status==="paid"||status==="success";const confirmed=status==="confirmed";return <div className="store-page return-page"><EpsPurchaseTracker order={order} status={status}/><div className={paid||confirmed?"return-icon success":"return-icon pending"}>{paid||confirmed?"✓":"…"}</div><PageTitle eyebrow={paid?"PAYMENT CONFIRMED":confirmed?"ORDER RECEIVED":"PAYMENT STATUS"} title={paid?"It's on its way to you.":confirmed?"Your order is in good hands.":"We're checking your payment."} text={paid?"Your payment was verified. Thank you for choosing Orbix.":confirmed?"We've received your cash-on-delivery order and reserved your pieces.":"The payment gateway has returned you to Orbix. Our server is confirming the transaction."}/>{order&&<div className="order-reference"><small>ORDER REFERENCE</small><b>{order}</b></div>}<div className="return-actions"><Link className="primary-button" href={order?`/account/orders/${encodeURIComponent(order)}`:"/account/orders"}>View your order <span>→</span></Link><Link className="under-link" href="/track-order">Track order</Link><Link className="under-link" href="/products">Continue exploring</Link></div></div>}
