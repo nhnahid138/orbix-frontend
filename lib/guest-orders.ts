@@ -29,6 +29,9 @@ export function readGuestOrders(): SavedGuestOrder[] {
 
 export function saveGuestOrder(entry: SavedGuestOrder) {
   if (typeof window === "undefined") return;
+  // The token is issued only once; an idempotent replay returns none, and a
+  // tokenless save must never clobber the token stored by the first attempt.
+  if (!entry.guestToken) return;
   try {
     const rest = readGuestOrders().filter(
       (order) => order.orderNumber !== entry.orderNumber,

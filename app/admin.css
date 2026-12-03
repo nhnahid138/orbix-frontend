@@ -113,3 +113,16 @@
   width: 100%;
   min-width: 0;
 }
+
+.admin-guest-label {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 6px;
+  background: #f3e2b3;
+  color: #6d5310;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}

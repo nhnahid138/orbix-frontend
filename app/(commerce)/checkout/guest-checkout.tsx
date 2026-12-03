@@ -8,14 +8,16 @@ import {
   readGuestCart,
   type GuestCartLine,
 } from "../../../lib/guest-cart";
-import { saveGuestOrder } from "../../../lib/guest-orders";
+import { findGuestOrder, saveGuestOrder } from "../../../lib/guest-orders";
 import { event as pixelEvent } from "../../../lib/fpixel";
 import { PageTitle } from "../../shop-shell";
 
 type GuestCheckoutResponse = {
   orderNumber: string;
   totalMinor: number;
-  guestToken: string;
+  // The backend returns the one-time guest token only when the order is
+  // first created; an idempotent replay returns guestToken: null.
+  guestToken: string | null;
   payments: { id: number; provider: string }[];
 };
 
@@ -166,18 +168,32 @@ export default function GuestCheckout() {
         },
         false,
       );
-      saveGuestOrder({
-        orderNumber: order.orderNumber,
-        guestToken: order.guestToken,
-        phone: phone.trim(),
-      });
+      // Persist the guest token the moment it arrives — it is only issued
+      // once. On an idempotent replay guestToken is null, so fall back to
+      // the token saved by the original attempt and never overwrite it.
+      if (order.guestToken) {
+        saveGuestOrder({
+          orderNumber: order.orderNumber,
+          guestToken: order.guestToken,
+          phone: phone.trim(),
+        });
+      }
+      const guestToken =
+        order.guestToken ?? findGuestOrder(order.orderNumber)?.guestToken;
       clearCheckoutIdempotencyKey();
       if (payment === "eps") {
-        const result = await api<{ redirectUrl: string }>(
-          `/payments/${order.payments[0].id}/initialize`,
+        const epsPayment =
+          order.payments.find((entry) => entry.provider === "eps") ??
+          order.payments[0];
+        const result = await api<{
+          paymentId: number;
+          orderNumber: string;
+          redirectUrl: string;
+        }>(
+          `/payments/guest/${epsPayment.id}/initialize`,
           {
             method: "POST",
-            headers: { "X-Guest-Token": order.guestToken },
+            headers: guestToken ? { "X-Guest-Token": guestToken } : {},
           },
           false,
         );
