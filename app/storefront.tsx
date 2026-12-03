@@ -83,7 +83,7 @@ function HomeProductCard({ product, index, onBuy, onAdded }: { product: StorePro
       </Link>
       <div className="trend-info">
         <p>{product.category}</p>
-        <h3><Link href={href}>{product.name}</Link></h3>
+        <h3><Link href={href} title={product.name}>{product.name}</Link></h3>
         <div className="trend-price">
           <strong>৳{taka(product.price)}</strong>
           {product.compareAtPrice !== null && product.compareAtPrice > product.price && <>
