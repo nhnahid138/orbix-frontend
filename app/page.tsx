@@ -15,7 +15,7 @@ const fallbackProducts: StoreProduct[] = [
 
 export type StoreBanner = { id?: number; eyebrow: string; title: string; subtitle: string | null; imageUrl: string; ctaLabel: string; ctaHref: string; sortOrder?: number };
 export type StoreCategory = { id: number; name: string; slug: string; description?: string | null; mainImageUrl?: string | null };
-type ApiProduct = { isFeatured?: boolean; id: number; name: string; slug: string; category?: { name: string } | null; variants?: { id: number; priceMinor: number; compareAtMinor?: number | null }[]; images?: { url: string }[] };
+type ApiProduct = { isFeatured?: boolean; id: number; name: string; slug: string; category?: { name: string } | null; variants?: { id: number; sku?: string; priceMinor: number; compareAtMinor?: number | null }[]; images?: { url: string }[] };
 const fallbackBanners: StoreBanner[] = [
   { eyebrow: "THE NEXT GENERATION IS HERE", title: "Your world.\nUpgraded.", subtitle: "Discover the latest smartphones, laptops and everyday tech, all in one place.", imageUrl: "https://images.unsplash.com/photo-1511707267537-b85faf000f8b?auto=format&fit=crop&w=2200&q=90", ctaLabel: "Explore gadgets", ctaHref: "#shop", sortOrder: 0 },
   { eyebrow: "SOUND THAT MOVES WITH YOU", title: "Find your\nfrequency.", subtitle: "Immersive audio and accessories for wherever the day takes you.", imageUrl: "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=2200&q=90", ctaLabel: "Shop audio", ctaHref: "#shop", sortOrder: 1 },
@@ -39,7 +39,7 @@ async function getProducts(): Promise<StoreProduct[]> {
       const variant = product.variants?.[0];
       return {
         id: String(product.id), isFeatured: !!product.isFeatured, name: product.name, slug: product.slug,
-        productId: Number(product.id), variantId: variant?.id ? Number(variant.id) : undefined,
+        productId: Number(product.id), variantId: variant?.id ? Number(variant.id) : undefined, sku: variant?.sku,
         price: Number(variant?.priceMinor ?? 0) / 100,
         compareAtPrice: variant?.compareAtMinor ? Number(variant.compareAtMinor) / 100 : null,
         category: product.category?.name ?? "Objects",

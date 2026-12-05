@@ -12,7 +12,7 @@ import { useSession } from "./providers";
 import { api } from "../lib/api";
 
 export type StoreProduct = {
-  id: string; isFeatured?: boolean; productId?: number; variantId?: number; name: string; slug: string; price: number; compareAtPrice: number | null;
+  id: string; isFeatured?: boolean; productId?: number; variantId?: number; sku?: string; name: string; slug: string; price: number; compareAtPrice: number | null;
   category: string; image: string; badge: string; tone: string;
 };
 
@@ -72,7 +72,7 @@ function HomeBenefits() {
 
 function HomeProductCard({ product, index, onBuy, onAdded }: { product: StoreProduct; index: number; onBuy: (product: StoreProduct, quantity: number) => void; onAdded: (name: string) => void }) {
   const [quantity, setQuantity] = useState(1);
-  const add = () => { if (!product.variantId) return; addGuestLine({ variantId: product.variantId, productId: product.productId ?? Number(product.id), name: product.name, slug: product.slug, image: product.image, priceMinor: Math.round(product.price * 100), quantity }); onAdded(product.name); };
+  const add = () => { if (!product.variantId) return; addGuestLine({ variantId: product.variantId, productId: product.productId ?? Number(product.id), name: product.name, slug: product.slug, image: product.image, sku: product.sku, priceMinor: Math.round(product.price * 100), quantity }); onAdded(product.name); };
   const href = product.variantId ? `/products/${product.slug}` : `/products?q=${encodeURIComponent(product.name)}`;
   const badge = product.badge || (index === 0 ? "Trending" : "");
   return (
@@ -146,7 +146,7 @@ export default function Storefront({ products, hero, categories }: { products: S
   }, [user]);
   function buyNow(product: StoreProduct, quantity: number) {
     if (!product.variantId) { router.push(`/products/${product.slug}`); return; }
-    addGuestLine({variantId:product.variantId,productId:product.productId??Number(product.id),name:product.name,slug:product.slug,image:product.image,priceMinor:Math.round(product.price*100),quantity});
+    addGuestLine({variantId:product.variantId,productId:product.productId??Number(product.id),name:product.name,slug:product.slug,image:product.image,sku:product.sku,priceMinor:Math.round(product.price*100),quantity});
     router.push("/checkout");
   }
 
