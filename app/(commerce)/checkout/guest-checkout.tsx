@@ -162,6 +162,13 @@ export default function GuestCheckout() {
     pixelEvent("InitiateCheckout", {
       value: subtotal / 100,
       currency: "BDT",
+      content_type: "product",
+      content_ids: lines.map((line) => line.sku ?? line.productId),
+      contents: lines.map((line) => ({
+        id: line.sku ?? line.productId,
+        quantity: line.quantity,
+        item_price: line.priceMinor / 100,
+      })),
       num_items: numItems,
     });
   }, [lines, subtotal, numItems]);
@@ -304,6 +311,12 @@ export default function GuestCheckout() {
           value: order.totalMinor / 100,
           currency: "BDT",
           content_type: "product",
+          content_ids: lines.map((line) => line.sku ?? line.productId),
+          contents: lines.map((line) => ({
+            id: line.sku ?? line.productId,
+            quantity: line.quantity,
+            item_price: line.priceMinor / 100,
+          })),
           num_items: numItems,
         },
         order.orderNumber,

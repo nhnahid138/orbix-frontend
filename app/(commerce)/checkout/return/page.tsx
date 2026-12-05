@@ -11,7 +11,9 @@ import { findGuestOrder } from "../../../../lib/guest-orders";
 type OrderSummary = {
   totalMinor: number;
   paymentStatus: string;
-  items: { quantity: number }[];
+  // Order items carry the variant SKU captured at order time (the id used
+  // in the Meta catalog feed) and the unit price paid.
+  items: { quantity: number; sku?: string; unitPriceMinor?: number }[];
   payments: { provider: string; status: string }[];
 };
 
@@ -54,10 +56,26 @@ function EpsPurchaseTracker({ order, status }: { order: string | null; status: s
           if (fetched.paymentStatus === "paid" && fetched.payments?.some((payment) => payment.provider === "eps")) {
             firedRef.current = true;
             try { sessionStorage.setItem(storageKey, "1"); } catch { /* ignore */ }
+            // Match the purchased items to the Meta catalog by variant
+            // SKU when the order payload carries it; items without a SKU
+            // are left out of contents rather than sent with a wrong id.
+            const skuItems = fetched.items.filter((item) => item.sku);
             pixelEvent("Purchase", {
               value: fetched.totalMinor / 100,
               currency: "BDT",
               content_type: "product",
+              ...(skuItems.length
+                ? {
+                    content_ids: skuItems.map((item) => item.sku),
+                    contents: skuItems.map((item) => ({
+                      id: item.sku,
+                      quantity: item.quantity,
+                      ...(item.unitPriceMinor != null
+                        ? { item_price: item.unitPriceMinor / 100 }
+                        : {}),
+                    })),
+                  }
+                : {}),
               num_items: fetched.items.reduce((sum, item) => sum + item.quantity, 0),
             }, order);
             return;

@@ -17,11 +17,21 @@ export function addGuestLine(line: GuestCartLine) {
   writeGuestCart(lines);
   // Meta Pixel: every add-to-cart path (product page, catalog, homepage)
   // funnels through this helper, so AddToCart is fired here once per add.
+  // content_ids must be the variant SKU — that is the id used in the Meta
+  // catalog feed, so events only match catalog products when the SKU is
+  // sent. Lines added before SKUs were wired through keep the numeric
+  // product id as a fallback so the event still fires.
   pixelEvent("AddToCart", {
-    content_ids: [line.productId],
+    content_ids: [line.sku ?? line.productId],
     content_name: line.name,
     content_type: "product",
-    contents: [{ id: line.productId, quantity: line.quantity }],
+    contents: [
+      {
+        id: line.sku ?? line.productId,
+        quantity: line.quantity,
+        item_price: line.priceMinor / 100,
+      },
+    ],
     value: (line.priceMinor / 100) * line.quantity,
     currency: "BDT",
   });
